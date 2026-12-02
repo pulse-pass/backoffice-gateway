@@ -103,6 +103,12 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/organizations").hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.GET, "/persons/*").hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.GET, "/legal_persons/*/collaborators").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.GET, "/states").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.GET, "/states/*/cities").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.POST, "/organizations/*/events").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.PUT, "/organizations/*/events/*").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.GET, "/organizations/*/events/*").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.GET, "/organizations/*/events").hasRole("ORGANIZER")
                         .requestMatchers("/internal/**").hasRole("ADMIN")
                         .anyRequest().hasAnyRole("ORGANIZER", "ADMIN"))
                 .exceptionHandling(handling -> handling

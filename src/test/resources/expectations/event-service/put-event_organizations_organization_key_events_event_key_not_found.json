@@ -1,0 +1,20 @@
+{
+  "httpRequest": {
+    "method": "PUT",
+    "path": "/event/organizations/{organization_key}/events/{event_key}"
+  },
+  "httpResponse": {
+    "statusCode": 404,
+    "headers": {
+      "Content-Type": [
+        "application/json"
+      ]
+    },
+    "body": {
+      "title": "Not Found",
+      "message": "Event not found.",
+      "code": "EVT00003",
+      "extra_fields": []
+    }
+  }
+}

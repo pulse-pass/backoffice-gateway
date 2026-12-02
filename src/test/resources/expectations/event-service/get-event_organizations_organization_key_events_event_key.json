@@ -1,0 +1,38 @@
+{
+  "httpRequest": {
+    "method": "GET",
+    "path": "/event/organizations/{organization_key}/events/{event_key}"
+  },
+  "httpResponse": {
+    "statusCode": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json"
+      ]
+    },
+    "body": {
+      "event_key": "event-from-target",
+      "organization_key": "organization-from-target",
+      "name": "Festival Pulse",
+      "description": "Noite de música ao vivo.",
+      "venue_name": "Arena Pulse",
+      "address": "Rua das Flores, 100",
+      "cover_image_url": "https://example.com/cover.jpg",
+      "starts_at": "2026-12-20T22:00:00Z",
+      "gates_open_at": "2026-12-20T20:00:00Z",
+      "sales_open_at": "2026-12-10T12:00:00Z",
+      "event_status": "DRAFT",
+      "city": {
+        "city_key": "city-from-target",
+        "name": "São Paulo",
+        "state": {
+          "state_key": "state-from-target",
+          "acronym": "SP",
+          "name": "São Paulo"
+        }
+      },
+      "created_at": "2026-12-01T10:00:00Z",
+      "updated_at": "2026-12-01T10:00:00Z"
+    }
+  }
+}

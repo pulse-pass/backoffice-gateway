@@ -1,0 +1,31 @@
+{
+  "httpRequest": {
+    "method": "GET",
+    "path": "/event/states/{state_key}/cities"
+  },
+  "httpResponse": {
+    "statusCode": 200,
+    "headers": {
+      "Content-Type": [
+        "application/json"
+      ]
+    },
+    "body": {
+      "data": [
+        {
+          "city_key": "city-from-target",
+          "name": "São Paulo",
+          "state": {
+            "state_key": "state-from-target",
+            "acronym": "SP",
+            "name": "São Paulo"
+          }
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "page_size": 30
+      }
+    }
+  }
+}

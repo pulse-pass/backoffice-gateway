@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,11 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.pulsepass.backofficegateway.api.configurations.CorsConfiguration;
 import com.pulsepass.backofficegateway.api.configurations.SecurityConfiguration;
+import com.pulsepass.backofficegateway.api.controllers.EventController;
 import com.pulsepass.backofficegateway.api.controllers.OnboardingController;
 import com.pulsepass.backofficegateway.api.controllers.OrganizationController;
 import com.pulsepass.backofficegateway.api.exceptions.GlobalExceptionHandler;
 import com.pulsepass.backofficegateway.api.exceptions.SecurityErrorHandler;
 import com.pulsepass.backofficegateway.common.TokenTools;
+import com.pulsepass.backofficegateway.infrastructure.proxies.eventservice.EventServiceProxy;
 import com.pulsepass.backofficegateway.infrastructure.proxies.onboardingservice.OnboardingServiceProxy;
 import com.pulsepass.backofficegateway.infrastructure.proxies.organizationservice.OrganizationServiceProxy;
 import jakarta.servlet.http.Cookie;
@@ -38,7 +41,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-@WebMvcTest({OnboardingController.class, OrganizationController.class})
+@WebMvcTest({OnboardingController.class, OrganizationController.class, EventController.class})
 @Import({SecurityConfiguration.class, SecurityErrorHandler.class, GlobalExceptionHandler.class,
         CorsConfiguration.class})
 @TestPropertySource(
@@ -65,11 +68,16 @@ class SecurityConfigurationTest {
     @MockitoBean
     private OrganizationServiceProxy organizationServiceProxy;
 
+    @MockitoBean
+    private EventServiceProxy eventServiceProxy;
+
     @BeforeEach
     void setUp() {
         when(onboardingServiceProxy.forward(any(), any(), any(), any(), any(), any()))
                 .thenReturn(ResponseEntity.status(200).body("{}".getBytes()));
         when(organizationServiceProxy.forward(any(), any(), any(), any(), any(), any()))
+                .thenReturn(ResponseEntity.status(200).body("{}".getBytes()));
+        when(eventServiceProxy.forward(any(), any(), any(), any(), any(), any()))
                 .thenReturn(ResponseEntity.status(200).body("{}".getBytes()));
         when(onboardingServiceProxy.createSession(any(), any()))
                 .thenReturn(ResponseEntity.noContent().build());
@@ -421,6 +429,26 @@ class SecurityConfigurationTest {
     @Test
     void filterChain_postWithoutCsrfToken_returns403Gen00403() throws Exception {
         mockMvc.perform(post("/legal_persons").content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_createEventWithoutCsrfToken_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+
+        mockMvc.perform(post("/organizations/organization-key/events").cookie(this.accessCookie(token)).content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_updateEventWithoutCsrfToken_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+
+        mockMvc.perform(put("/organizations/organization-key/events/event-key")
+                .cookie(this.accessCookie(token))
+                .content("{}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("GEN00403"));
     }
@@ -899,5 +927,383 @@ class SecurityConfigurationTest {
         mockMvc.perform(post("/internal/organizations").with(this.csrfToken()).cookie(this.accessCookie(token)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_statesListWithoutCookie_returns401Gen00401() throws Exception {
+        mockMvc.perform(get("/states"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_statesListWithOrganizerCookie_passes() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/states").cookie(this.accessCookie(token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void filterChain_statesListWithAdminCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "admin");
+        mockMvc.perform(get("/states").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_statesListWithBuyerCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "buyer");
+        mockMvc.perform(get("/states").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_statesListWithTamperedCookie_returns401Gen00401() throws Exception {
+        String token = this.tampered(this.token(ISSUER, Instant.now().plusSeconds(300), "organizer"));
+        mockMvc.perform(get("/states").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_statesListWithExpiredCookie_returns401Gen00401() throws Exception {
+        String token = this.token(ISSUER, Instant.now().minusSeconds(300), "organizer");
+        mockMvc.perform(get("/states").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_statesListWithCookieSignedByOtherKey_returns401Gen00401() throws Exception {
+        String token = TokenTools.sign(TokenTools.otherPrivateKey(), ISSUER, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(300), Map.of("realm_access", Map.of("roles", List.of("organizer"))));
+        mockMvc.perform(get("/states").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_statesListWithWrongIssuerCookie_returns401Gen00401() throws Exception {
+        String token = this.token("http://other.example/realms/pulse-pass", Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/states").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithoutCookie_returns401Gen00401() throws Exception {
+        mockMvc.perform(get("/states/s-1/cities"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithOrganizerCookie_passes() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/states/s-1/cities").cookie(this.accessCookie(token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithAdminCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "admin");
+        mockMvc.perform(get("/states/s-1/cities").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithBuyerCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "buyer");
+        mockMvc.perform(get("/states/s-1/cities").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithTamperedCookie_returns401Gen00401() throws Exception {
+        String token = this.tampered(this.token(ISSUER, Instant.now().plusSeconds(300), "organizer"));
+        mockMvc.perform(get("/states/s-1/cities").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithExpiredCookie_returns401Gen00401() throws Exception {
+        String token = this.token(ISSUER, Instant.now().minusSeconds(300), "organizer");
+        mockMvc.perform(get("/states/s-1/cities").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithCookieSignedByOtherKey_returns401Gen00401() throws Exception {
+        String token = TokenTools.sign(TokenTools.otherPrivateKey(), ISSUER, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(300), Map.of("realm_access", Map.of("roles", List.of("organizer"))));
+        mockMvc.perform(get("/states/s-1/cities").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_stateCitiesListWithWrongIssuerCookie_returns401Gen00401() throws Exception {
+        String token = this.token("http://other.example/realms/pulse-pass", Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/states/s-1/cities").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventCreateWithoutCookie_returns401Gen00401() throws Exception {
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventCreateWithOrganizerCookie_passes() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void filterChain_eventCreateWithAdminCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "admin");
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventCreateWithBuyerCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "buyer");
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventCreateWithTamperedCookie_returns401Gen00401() throws Exception {
+        String token = this.tampered(this.token(ISSUER, Instant.now().plusSeconds(300), "organizer"));
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventCreateWithExpiredCookie_returns401Gen00401() throws Exception {
+        String token = this.token(ISSUER, Instant.now().minusSeconds(300), "organizer");
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventCreateWithCookieSignedByOtherKey_returns401Gen00401() throws Exception {
+        String token = TokenTools.sign(TokenTools.otherPrivateKey(), ISSUER, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(300), Map.of("realm_access", Map.of("roles", List.of("organizer"))));
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventCreateWithWrongIssuerCookie_returns401Gen00401() throws Exception {
+        String token = this.token("http://other.example/realms/pulse-pass", Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(post("/organizations/o-1/events").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventUpdateWithoutCookie_returns401Gen00401() throws Exception {
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventUpdateWithOrganizerCookie_passes() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void filterChain_eventUpdateWithAdminCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "admin");
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventUpdateWithBuyerCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "buyer");
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventUpdateWithTamperedCookie_returns401Gen00401() throws Exception {
+        String token = this.tampered(this.token(ISSUER, Instant.now().plusSeconds(300), "organizer"));
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventUpdateWithExpiredCookie_returns401Gen00401() throws Exception {
+        String token = this.token(ISSUER, Instant.now().minusSeconds(300), "organizer");
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventUpdateWithCookieSignedByOtherKey_returns401Gen00401() throws Exception {
+        String token = TokenTools.sign(TokenTools.otherPrivateKey(), ISSUER, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(300), Map.of("realm_access", Map.of("roles", List.of("organizer"))));
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventUpdateWithWrongIssuerCookie_returns401Gen00401() throws Exception {
+        String token = this.token("http://other.example/realms/pulse-pass", Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(put("/organizations/o-1/events/e-1").with(this.csrfToken()).cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventReadWithoutCookie_returns401Gen00401() throws Exception {
+        mockMvc.perform(get("/organizations/o-1/events/e-1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventReadWithOrganizerCookie_passes() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/organizations/o-1/events/e-1").cookie(this.accessCookie(token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void filterChain_eventReadWithAdminCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "admin");
+        mockMvc.perform(get("/organizations/o-1/events/e-1").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventReadWithBuyerCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "buyer");
+        mockMvc.perform(get("/organizations/o-1/events/e-1").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventReadWithTamperedCookie_returns401Gen00401() throws Exception {
+        String token = this.tampered(this.token(ISSUER, Instant.now().plusSeconds(300), "organizer"));
+        mockMvc.perform(get("/organizations/o-1/events/e-1").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventReadWithExpiredCookie_returns401Gen00401() throws Exception {
+        String token = this.token(ISSUER, Instant.now().minusSeconds(300), "organizer");
+        mockMvc.perform(get("/organizations/o-1/events/e-1").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventReadWithCookieSignedByOtherKey_returns401Gen00401() throws Exception {
+        String token = TokenTools.sign(TokenTools.otherPrivateKey(), ISSUER, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(300), Map.of("realm_access", Map.of("roles", List.of("organizer"))));
+        mockMvc.perform(get("/organizations/o-1/events/e-1").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventReadWithWrongIssuerCookie_returns401Gen00401() throws Exception {
+        String token = this.token("http://other.example/realms/pulse-pass", Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/organizations/o-1/events/e-1").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventsListWithoutCookie_returns401Gen00401() throws Exception {
+        mockMvc.perform(get("/organizations/o-1/events"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventsListWithOrganizerCookie_passes() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/organizations/o-1/events").cookie(this.accessCookie(token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void filterChain_eventsListWithAdminCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "admin");
+        mockMvc.perform(get("/organizations/o-1/events").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventsListWithBuyerCookie_returns403Gen00403() throws Exception {
+        String token = token(ISSUER, Instant.now().plusSeconds(300), "buyer");
+        mockMvc.perform(get("/organizations/o-1/events").cookie(this.accessCookie(token)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("GEN00403"));
+    }
+
+    @Test
+    void filterChain_eventsListWithTamperedCookie_returns401Gen00401() throws Exception {
+        String token = this.tampered(this.token(ISSUER, Instant.now().plusSeconds(300), "organizer"));
+        mockMvc.perform(get("/organizations/o-1/events").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventsListWithExpiredCookie_returns401Gen00401() throws Exception {
+        String token = this.token(ISSUER, Instant.now().minusSeconds(300), "organizer");
+        mockMvc.perform(get("/organizations/o-1/events").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventsListWithCookieSignedByOtherKey_returns401Gen00401() throws Exception {
+        String token = TokenTools.sign(TokenTools.otherPrivateKey(), ISSUER, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(300), Map.of("realm_access", Map.of("roles", List.of("organizer"))));
+        mockMvc.perform(get("/organizations/o-1/events").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+    }
+
+    @Test
+    void filterChain_eventsListWithWrongIssuerCookie_returns401Gen00401() throws Exception {
+        String token = this.token("http://other.example/realms/pulse-pass", Instant.now().plusSeconds(300), "organizer");
+        mockMvc.perform(get("/organizations/o-1/events").cookie(this.accessCookie(token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
     }
 }
