@@ -1,0 +1,20 @@
+{
+  "httpRequest": {
+    "method": "POST",
+    "path": "/event/organizations/{organization_key}/events"
+  },
+  "httpResponse": {
+    "statusCode": 422,
+    "headers": {
+      "Content-Type": [
+        "application/json"
+      ]
+    },
+    "body": {
+      "title": "Unprocessable Content",
+      "message": "The sales opening date cannot be in the past.",
+      "code": "EVT00004",
+      "extra_fields": []
+    }
+  }
+}

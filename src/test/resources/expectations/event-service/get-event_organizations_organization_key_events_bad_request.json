@@ -1,0 +1,20 @@
+{
+  "httpRequest": {
+    "method": "GET",
+    "path": "/event/organizations/{organization_key}/events"
+  },
+  "httpResponse": {
+    "statusCode": 400,
+    "headers": {
+      "Content-Type": [
+        "application/json"
+      ]
+    },
+    "body": {
+      "title": "Bad Request",
+      "message": "The request is invalid.",
+      "code": "GEN00400",
+      "extra_fields": []
+    }
+  }
+}

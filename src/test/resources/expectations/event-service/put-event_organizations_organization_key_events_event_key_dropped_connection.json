@@ -1,0 +1,9 @@
+{
+  "httpRequest": {
+    "method": "PUT",
+    "path": "/event/organizations/{organization_key}/events/{event_key}"
+  },
+  "httpError": {
+    "dropConnection": true
+  }
+}

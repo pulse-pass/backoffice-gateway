@@ -1,0 +1,9 @@
+{
+  "httpRequest": {
+    "method": "GET",
+    "path": "/event/states"
+  },
+  "httpError": {
+    "dropConnection": true
+  }
+}
